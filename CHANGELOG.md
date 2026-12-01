@@ -5,13 +5,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.1.7] – 2026-12-01
+
 ### Added
 - Virtual speakers: output devices (null sinks) that apps such as Discord can select as their
   output. They appear in the left list, and what is played into them can be routed on like any
   other source. The header button is now "＋ Virtual device" with a choice of microphone or
   speaker; config key `virtual_speakers`.
+- `build_appimage_container.sh`: builds the AppImage inside an Ubuntu 24.04 container (podman),
+  so it keeps running on glibc 2.39 systems even when the build machine is newer.
 
 ### Fixed
+- `tests/test_appimage.py` counted Qt's harmless "could not register app ID with the desktop
+  portal" warning as an error (seen on KDE with a recent xdg-desktop-portal).
 - `tests/test_blocked.py` failed on systems with more than one output device: it reconnected the
   app to the first output card instead of the one it had disconnected.
 - `tests/test_menu.py` failed its hover checks in Wayland sessions, because Wayland does not let
@@ -126,7 +132,8 @@ First version.
 - Only tested on Ubuntu 24.04, PipeWire 1.0.5 and WirePlumber 0.4.17
 - Not yet tested with Discord and real speech (see `TESTING.md`)
 
-[Unreleased]: https://github.com/Benno1512/Node-Router/compare/v0.1.6...HEAD
+[Unreleased]: https://github.com/Benno1512/Node-Router/compare/v0.1.7...HEAD
+[0.1.7]: https://github.com/Benno1512/Node-Router/releases/tag/v0.1.7
 [0.1.6]: https://github.com/Benno1512/Node-Router/releases/tag/v0.1.6
 [0.1.5]: https://github.com/Benno1512/Node-Router/releases/tag/v0.1.5
 [0.1.4]: https://github.com/Benno1512/Node-Router/releases/tag/v0.1.4

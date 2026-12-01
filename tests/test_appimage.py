@@ -67,7 +67,10 @@ ok("AppImage keeps running", p.poll() is None)
 p.send_signal(signal.SIGTERM)
 try: out = p.communicate(timeout=10)[0]
 except subprocess.TimeoutExpired: p.kill(); out = p.communicate()[0]
-bad = [l for l in out.splitlines() if "Traceback" in l or "Error" in l or "error while loading" in l]
+# qt.qpa.services: Qt cannot register its app ID with the desktop portal when no
+# node-router.desktop is installed (the test runs with an empty home) – harmless.
+bad = [l for l in out.splitlines() if ("Traceback" in l or "Error" in l or "error while loading" in l)
+       and not l.startswith("qt.qpa.services:")]
 ok("no errors in the output", not bad, bad[:3])
 time.sleep(3)                                   # the AppImage is unmounted now
 alive = [s for s in ("", "dn", "cp", "dk") if f"diy_fx_{FXID}{s}_in" in names()]

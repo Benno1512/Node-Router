@@ -18,6 +18,9 @@ Nothing to install and no Python needed: Qt and all effect plugins (noise suppre
 compressor, ducking) are included. Settings live in `~/.config/node-router/` and effect files in
 `~/.local/share/node-router/`.
 To build it yourself, run `./build_appimage.sh` (it downloads PySide6, PyInstaller and appimagetool).
+The AppImage only runs on systems with at least the build machine's glibc, so release builds use
+`./build_appimage_container.sh`, which builds inside an Ubuntu 24.04 container (needs `podman`) and
+keeps the requirement at glibc 2.39.
 
 ## Requirements
 
