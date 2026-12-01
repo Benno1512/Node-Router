@@ -37,6 +37,7 @@ TESTS = [  # order: fast/basic first
     ("blocked", HERE / "test_blocked.py", 150),
     ("power", HERE / "test_power.py", 200),
     ("levels", HERE / "test_levels.py", 90),
+    ("vspeaker", HERE / "test_vspeaker.py", 120),
     ("background", HERE / "test_background.py", 120),
     ("fx", HERE / "test_fx.py", 300),
     ("fx_plugins", HERE / "test_fx_plugins.py", 300),
@@ -62,14 +63,15 @@ def router_running() -> list[int]:
 
 def cleanup() -> list[str]:
     """Remove test leftovers after aborted runs. Only touches test objects:
-    modules diy_selftest_*, test streams diy_selftest_*, level meter recorders
+    modules diy_selftest_* / diy_spk_selftest_*, test streams diy_selftest_*, level meter recorders
     diy_meter_*, effect processes whose
     ID is not in the user's config.json."""
     done = []
     r = subprocess.run(["pactl", "list", "short", "modules"], capture_output=True, text=True)
     for line in r.stdout.splitlines():
         parts = line.split("\t")
-        if len(parts) >= 3 and "sink_name=diy_selftest_" in parts[2]:
+        if len(parts) >= 3 and ("sink_name=diy_selftest_" in parts[2]
+                                or "sink_name=diy_spk_selftest_" in parts[2]):
             subprocess.run(["pactl", "unload-module", parts[0]], capture_output=True)
             done.append(f"module {parts[0]}")
     for p in Path("/proc").iterdir():

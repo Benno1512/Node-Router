@@ -1,8 +1,8 @@
 # Node-Router
 
 A PipeWire patchbay for Linux in Node-RED style. Sources go on the left, targets on the right, and
-connections and effect blocks sit in between. It can also create virtual microphones, for example
-for Discord.
+connections and effect blocks sit in between. It can also create virtual microphones and virtual
+speakers, for example for Discord.
 
 ![Node-Router: sources on the left, targets on the right, effect blocks in between](docs/screenshot.png)
 
@@ -73,14 +73,21 @@ brings up the existing window.
 
 ## Usage
 
-- Left: input devices (green) and application streams (blue).
+- Left: input devices (green), application streams (blue) and virtual speakers (purple).
 - Right: real output devices (orange) and virtual microphones (purple).
 - Drag from one port to another to connect them. To disconnect, click a wire and press Del,
   or double-click the wire.
 - The two lists are fixed to the left and right window edges, with the routing area in between.
   Entries can only be dragged up or down, and the order is saved. There is no zoom and no
   horizontal scrolling.
-- Right-click to add, rename or delete a virtual microphone.
+- **＋ Virtual device** (top) or right-click adds a virtual microphone or a virtual speaker;
+  right-click one to rename or delete it.
+  - A **virtual microphone** is a target: route sources into it, then pick it as the input
+    device in another app.
+  - A **virtual speaker** is a source: pick it as the output device in another app (for
+    example Discord's output device), then route it on, e.g. to your headphones, a virtual mic or
+    an effect. Nothing is audible until you route it somewhere. It never becomes the default
+    output by itself.
 - Every card has a volume slider (0–150 %, the tick marks 100 %):
   - drag it, or use the mouse wheel for ±5 %
   - double-click resets it to 100 %
@@ -94,11 +101,12 @@ brings up the existing window.
 - **● Active / ○ Disabled** (top) turns the router off without closing it:
   - your own connections are removed and effects are stopped
   - blocked app → default speaker connections are restored
-  - virtual mics stay
+  - virtual mics and speakers stay
 
   Click it again to bring everything back.
 - ⋯ → Theme: Dark, Light or Follow system (follows the KDE/GNOME color scheme live).
-- In Discord: Settings → Voice & Video → Input Device → your virtual mic.
+- In Discord: Settings → Voice & Video → Input Device → your virtual mic, and Output Device →
+  your virtual speaker.
 
 ## Effect blocks
 
@@ -177,6 +185,7 @@ block. This only works while the router is running.
 | `test_blocked` | blocked routes against WirePlumber reconnecting |
 | `test_power` | on/off button |
 | `test_levels` | level meters: signal level, silence, hidden window, disabled router, leftovers |
+| `test_vspeaker` | virtual speakers: create, left list, routing a stream on, re-creation, rename, delete |
 | `test_background` | tray, autostart toggle, single instance, monitor restart, lost virtual mics |
 | `test_deps` | system check, missing-dependency dialog, bundled plugins, libatomic fallback |
 | `test_fx` | high-pass/EQ/delay/reverb: signal, sliders, moving, restart, removing |

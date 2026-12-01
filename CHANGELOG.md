@@ -5,7 +5,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+- Virtual speakers: output devices (null sinks) that apps such as Discord can select as their
+  output. They appear in the left list, and what is played into them can be routed on like any
+  other source. The header button is now "＋ Virtual device" with a choice of microphone or
+  speaker; config key `virtual_speakers`.
+
 ### Fixed
+- `tests/test_blocked.py` failed on systems with more than one output device: it reconnected the
+  app to the first output card instead of the one it had disconnected.
 - `tests/test_menu.py` failed its hover checks in Wayland sessions, because Wayland does not let
   a test move the mouse pointer. The test now runs on XWayland there (offscreen without an X server).
 

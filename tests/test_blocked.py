@@ -29,7 +29,7 @@ p = start(); time.sleep(1.5)
 ok("WP connects test app to speaker", len(to_sink()) == 2)
 w = m.MainWindow(); w.show(); wait(2500); v = w.view
 wire = [x for x in v.wires if x.src.node.app_name == APP and x.dst.node.media_class == "Audio/Sink"]
-ok("Wire sichtbar", wire)
+ok("wire visible", wire)
 v.delete_wire(wire[0]); wait(1200)
 ok("Disconnect removes WP link", not to_sink())
 key = [f"app:{APP}", "dev:" + wire[0].dst.node.name]
@@ -46,7 +46,8 @@ ok("App restart: WP link removed again", seen and not to_sink(),
    f"{(time.time() - seen) * 1000:.0f} ms" if seen else "WP did not reconnect?")
 wait(1500); ok("…stays gone", not to_sink())
 appn = [i for i in v.node_items.values() if i.node.app_name == APP and not i.ghost][0]
-sink = [i for i in v.node_items.values() if i.node.media_class == "Audio/Sink"][0]
+# the same output that was disconnected (systems can have several outputs)
+sink = [i for i in v.node_items.values() if i.node.name == key[1][4:] and not i.ghost][0]
 w.connect_nodes(appn, sink); wait(1200)
 cfg = json.loads(m.CONFIG.read_text())
 ok("reconnecting lifts the block", len(to_sink()) == 2 and key not in cfg["blocked"] and key in cfg["routes"])

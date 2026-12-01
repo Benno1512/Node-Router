@@ -265,9 +265,14 @@ class Header(QFrame):
         menu.addSeparator()
         menu.addAction("About Node-Router", win.show_about)
         more.setMenu(menu)
-        add = QToolButton(text="＋  Virtual microphone")
+        add = QToolButton(text="＋  Virtual device")
         add.setObjectName("Primary"); add.setCursor(Qt.PointingHandCursor)
-        add.clicked.connect(win.add_virtual)
+        add.setToolTip("Create a virtual microphone or speaker that other apps can select")
+        add.setPopupMode(QToolButton.InstantPopup)
+        add_menu = QMenu(add)
+        add_menu.addAction("Virtual microphone…", lambda: win.add_virtual("mic"))
+        add_menu.addAction("Virtual speaker…", lambda: win.add_virtual("spk"))
+        add.setMenu(add_menu)
         for b in (refresh, more):
             b.setCursor(Qt.PointingHandCursor)
             lay.addWidget(b)
@@ -316,12 +321,17 @@ class Header(QFrame):
         self.status.setText(f'<span style="color:{dot}">●</span>&nbsp; {text}')
 
 
+def _create_virtual(kind: str, label: str, name: str) -> str:
+    return (pw.create_virtual_speaker if kind == "spk" else pw.create_virtual_mic)(label, name)
+
+
 # ======================================================================
 # Config
 # ======================================================================
 class Config:
     def __init__(self) -> None:
         self.virtual_mics: list[dict] = []     # {"name": node_name, "label": str}
+        self.virtual_speakers: list[dict] = [] # same format, null sinks (Audio/Sink)
         self.routes: list[list[str]] = []      # [src_key, dst_key] made by user
         # [src_key, dst_key] disconnected by the user -> removed again if
         # WirePlumber re-creates it (e.g. when the app restarts)
@@ -344,6 +354,7 @@ class Config:
             try:
                 d = json.loads(CONFIG.read_text())
                 self.virtual_mics = d.get("virtual_mics", [])
+                self.virtual_speakers = d.get("virtual_speakers", [])
                 self.routes = d.get("routes", [])
                 self.blocked = d.get("blocked", [])
                 o = d.get("order", {})
@@ -356,9 +367,15 @@ class Config:
             except (json.JSONDecodeError, OSError) as e:
                 print(f"config.json ignored: {e}", file=sys.stderr)
 
+    def virtual_devices(self):
+        """(kind, entry) for all own virtual devices; kind "mic" | "spk"."""
+        return [("mic", v) for v in self.virtual_mics] + \
+               [("spk", v) for v in self.virtual_speakers]
+
     def save(self) -> None:
         CONFIG.write_text(json.dumps({
             "virtual_mics": self.virtual_mics,
+            "virtual_speakers": self.virtual_speakers,
             "routes": self.routes,
             "blocked": self.blocked,
             "order": self.order,
@@ -667,7 +684,7 @@ class NodeItem(QGraphicsObject):
     @property
     def color(self) -> QColor:
         n = self.node
-        if n.is_virtual_mic:
+        if n.is_virtual:
             return COL["virt"]
         if n.is_stream:
             return COL["app"]
@@ -1280,10 +1297,11 @@ class RouterView(QGraphicsView):
 
     def _add_unknown_keys(self, cfg: Config) -> bool:
         """Append new nodes to the end of their list (default sorting:
-        left apps before devices, right devices before virtual mics)."""
+        left apps, devices, virtual speakers; right devices before virtual mics)."""
         changed = False
         defaults = {
-            "left": lambda i: (not i.node.is_stream, i.node.label.lower()),
+            "left": lambda i: (i.node.is_virtual_speaker, not i.node.is_stream,
+                               i.node.label.lower()),
             "right": lambda i: (i.node.is_virtual_mic, i.node.label.lower()),
         }
         for side, key in defaults.items():
@@ -1491,18 +1509,20 @@ class RouterView(QGraphicsView):
             m.addAction("Ignore (never show again)", lambda: self.win.ignore_node(it))
         elif isinstance(it, NodeItem):
             n = it.node
-            if n.is_virtual_mic:
+            if n.is_virtual:
                 m.addAction("Rename…", lambda: self.win.rename_virtual(n))
-                m.addAction("Delete virtual mic", lambda: self.win.remove_virtual(n))
+                m.addAction("Delete virtual speaker" if n.is_virtual_speaker
+                            else "Delete virtual mic", lambda: self.win.remove_virtual(n))
             m.addAction("Disconnect all",
                         lambda: [self.delete_wire(w) for w in list(it.wires)])
-            if not n.is_virtual_mic:     # own mics are deleted rather than hidden
+            if not n.is_virtual:         # own devices are deleted rather than hidden
                 m.addSeparator()
                 m.addAction("Ignore (never show again)", lambda: self.win.ignore_node(it))
         else:
             if self.in_mesh(e.pos()):
                 self.add_menu(m.addMenu("Add block"), e.pos())
-            m.addAction("Add virtual microphone…", self.win.add_virtual)
+            m.addAction("Add virtual microphone…", lambda: self.win.add_virtual("mic"))
+            m.addAction("Add virtual speaker…", lambda: self.win.add_virtual("spk"))
         m.exec(e.globalPos())
 
 
@@ -1543,9 +1563,9 @@ class MainWindow(QMainWindow):
             "Drag port → port to connect · double-click the mesh: add block · "
             "click a wire + Del to disconnect")
 
-        for vm in self.cfg.virtual_mics:          # restore virtual devices
+        for kind, vm in self.cfg.virtual_devices():   # restore virtual devices
             try:
-                pw.create_virtual_mic(vm["label"], vm["name"])
+                _create_virtual(kind, vm["label"], vm["name"])
             except RuntimeError as e:
                 self.error(str(e))
 
@@ -1645,18 +1665,18 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(1000, lambda: (not self._shutting) and (self._start_mon(), self.refresh(force=True)))
 
     def _ensure_virtual_mics(self, g: pw.Graph):
-        """Re-create virtual mics when they are missing (e.g. after a restart of
-        PipeWire/pipewire-pulse) – also while disabled."""
+        """Re-create virtual mics/speakers when they are missing (e.g. after a
+        restart of PipeWire/pipewire-pulse) – also while disabled."""
         names = {n.name for n in g.nodes.values()}
         now = time.monotonic()
-        for vm in self.cfg.virtual_mics:
+        for kind, vm in self.cfg.virtual_devices():
             if vm["name"] in names or now - self._vm_tried.get(vm["name"], -1e9) < 5:
                 continue
             self._vm_tried[vm["name"]] = now
             try:
-                pw.create_virtual_mic(vm["label"], vm["name"])
+                _create_virtual(kind, vm["label"], vm["name"])
             except RuntimeError as e:
-                print(f"virtual mic {vm['name']}: {e}", file=sys.stderr)
+                print(f"virtual device {vm['name']}: {e}", file=sys.stderr)
 
     _MON_RELEVANT = ("PipeWire:Interface:Node", "PipeWire:Interface:Port",
                      "PipeWire:Interface:Link")
@@ -1893,7 +1913,7 @@ class MainWindow(QMainWindow):
 
     def _deactivate(self):
         """Disconnect own routes, stop effects, reconnect blocked default output
-        (app -> default speaker). Virtual mics stay."""
+        (app -> default speaker). Virtual mics and speakers stay."""
         g = self.graph
         by_key = self._nodes_by_key()
         linked = self._linked()
@@ -2013,20 +2033,24 @@ class MainWindow(QMainWindow):
             fxlib.set_controls(item.in_node.id, fxlib.controls(item.fx["type"], item.fx["params"]))
         self.cfg.save()
 
-    def add_virtual(self):
-        label, ok = QInputDialog.getText(self, "Virtual microphone",
-                                         "Name (e.g. 'Discord Mix'):")
+    def add_virtual(self, kind: str = "mic"):
+        """kind "mic": virtual microphone (target, apps record from it);
+        kind "spk": virtual speaker (source, apps play into it)."""
+        title, example = (("Virtual speaker", "Discord Out") if kind == "spk"
+                          else ("Virtual microphone", "Discord Mix"))
+        label, ok = QInputDialog.getText(self, title, f"Name (e.g. '{example}'):")
         if not ok or not label.strip():
             return
         label = label.strip()
-        name = pw.slug(label)
-        if any(v["name"] == name for v in self.cfg.virtual_mics):
+        name = pw.slug(label, kind)
+        if any(v["name"] == name for _, v in self.cfg.virtual_devices()):
             self.error(f"'{label}' already exists."); return
         try:
-            pw.create_virtual_mic(label, name)
+            _create_virtual(kind, label, name)
         except RuntimeError as e:
             self.error(str(e)); return
-        self.cfg.virtual_mics.append({"name": name, "label": label})
+        (self.cfg.virtual_speakers if kind == "spk" else self.cfg.virtual_mics).append(
+            {"name": name, "label": label})
         self.cfg.save()
         self.refresh(force=True)
 
@@ -2035,12 +2059,13 @@ class MainWindow(QMainWindow):
         if not ok or not label.strip():
             return
         # description is fixed at module load -> recreate, keep node.name (routes keep working)
-        pw.remove_virtual_mic(n.name)
+        kind = "spk" if n.is_virtual_speaker else "mic"
+        pw.remove_virtual_device(n.name)
         try:
-            pw.create_virtual_mic(label.strip(), n.name)
+            _create_virtual(kind, label.strip(), n.name)
         except RuntimeError as e:
             self.error(str(e)); return
-        for v in self.cfg.virtual_mics:
+        for _, v in self.cfg.virtual_devices():
             if v["name"] == n.name:
                 v["label"] = label.strip()
         self.cfg.save()
@@ -2049,8 +2074,9 @@ class MainWindow(QMainWindow):
     def remove_virtual(self, n: pw.Node):
         if QMessageBox.question(self, "Delete", f"Delete '{n.label}'?") != QMessageBox.Yes:
             return
-        pw.remove_virtual_mic(n.name)
+        pw.remove_virtual_device(n.name)
         self.cfg.virtual_mics = [v for v in self.cfg.virtual_mics if v["name"] != n.name]
+        self.cfg.virtual_speakers = [v for v in self.cfg.virtual_speakers if v["name"] != n.name]
         self.cfg.routes = [r for r in self.cfg.routes if n.key not in r]
         self.cfg.blocked = [r for r in self.cfg.blocked if n.key not in r]
         self.cfg.forget(n.key)

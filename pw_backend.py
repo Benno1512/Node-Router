@@ -41,6 +41,17 @@ class Node:
         return self.name.startswith(VIRTUAL_PREFIX) and "Source" in self.media_class
 
     @property
+    def is_virtual_speaker(self) -> bool:
+        """Own virtual output device (null sink, Audio/Sink). Apps such as Discord
+        play into it; its monitor ports are routed on like a source."""
+        return (self.name.startswith(VIRTUAL_PREFIX) and not self.name.startswith(FX_PREFIX)
+                and self.media_class == "Audio/Sink")
+
+    @property
+    def is_virtual(self) -> bool:
+        return self.is_virtual_mic or self.is_virtual_speaker
+
+    @property
     def is_effect(self) -> bool:
         return self.name.startswith(FX_PREFIX)
 
@@ -75,6 +86,8 @@ class Node:
     def sublabel(self) -> str:
         if self.is_virtual_mic:
             return "Virtual microphone"
+        if self.is_virtual_speaker:
+            return "Virtual speaker"
         if self.is_stream:
             return self.media_name or "Application"
         return {
@@ -88,6 +101,8 @@ class Node:
     def is_left(self) -> bool:
         if self.is_virtual_mic or self.is_effect:
             return False
+        if self.is_virtual_speaker:
+            return bool(self.playable_out)
         if self.media_class in ("Audio/Source", "Audio/Source/Virtual",
                                 "Stream/Output/Audio"):
             return bool(self.playable_out)
@@ -95,7 +110,7 @@ class Node:
 
     @property
     def is_right(self) -> bool:
-        if self.is_effect:
+        if self.is_effect or self.is_virtual_speaker:
             return False
         if self.is_virtual_mic or self.media_class == "Audio/Sink":
             return bool(self.in_ports)
@@ -103,6 +118,8 @@ class Node:
 
     @property
     def playable_out(self) -> list[Port]:
+        if self.is_virtual_speaker:          # its monitor is what gets routed on
+            return [p for p in self.out_ports if p.monitor]
         return [p for p in self.out_ports if not p.monitor]
 
 
@@ -330,8 +347,12 @@ def default_sink_name() -> str | None:
 
 # -------------------------------------------------------- virtual devices
 
-def slug(name: str) -> str:
+def slug(name: str, kind: str = "mic") -> str:
+    """node.name for a virtual device. Speakers get their own prefix so a mic
+    and a speaker with the same label do not collide."""
     s = re.sub(r"[^a-zA-Z0-9]+", "_", name).strip("_").lower()
+    if kind == "spk":
+        return f"{VIRTUAL_PREFIX}spk_{s or 'speaker'}"
     return VIRTUAL_PREFIX + (s or "mic")
 
 
@@ -347,7 +368,19 @@ def _find_module(sink_name: str) -> str | None:
 
 def create_virtual_mic(display_name: str, node_name: str | None = None) -> str:
     """Create a virtual microphone (Audio/Source/Virtual). Idempotent."""
-    node_name = node_name or slug(display_name)
+    return _create_null_sink("Audio/Source/Virtual", display_name,
+                             node_name or slug(display_name))
+
+
+def create_virtual_speaker(display_name: str, node_name: str | None = None) -> str:
+    """Create a virtual speaker (Audio/Sink) that apps can select as output
+    device. Idempotent. Does not become the default output (checked with
+    WirePlumber 0.4.17 and 0.5.13)."""
+    return _create_null_sink("Audio/Sink", display_name,
+                             node_name or slug(display_name, "spk"))
+
+
+def _create_null_sink(media_class: str, display_name: str, node_name: str) -> str:
     if _find_module(node_name):
         return node_name
     # pipewire-pulse's module argument parser ends an unquoted value at the
@@ -357,20 +390,25 @@ def create_virtual_mic(display_name: str, node_name: str | None = None) -> str:
     desc = display_name.replace('"', "").replace("\\", "").strip() or node_name
     r = _run([
         "pactl", "load-module", "module-null-sink",
-        "media.class=Audio/Source/Virtual",
+        f"media.class={media_class}",
         f"sink_name={node_name}",
         "channel_map=front-left,front-right",
         f'sink_properties="device.description=\\"{desc}\\""',
     ])
     if r.returncode != 0:
-        raise RuntimeError(f"Could not create virtual mic: {r.stderr.strip()}")
+        kind = "speaker" if media_class == "Audio/Sink" else "mic"
+        raise RuntimeError(f"Could not create virtual {kind}: {r.stderr.strip()}")
     return node_name
 
 
-def remove_virtual_mic(node_name: str) -> None:
+def remove_virtual_device(node_name: str) -> None:
+    """Unload the null sink of a virtual mic or speaker."""
     mid = _find_module(node_name)
     if mid:
         _run(["pactl", "unload-module", mid])
+
+
+remove_virtual_mic = remove_virtual_device      # older name, used by tests
 
 
 # ----------------------------------------------------------------- volume
